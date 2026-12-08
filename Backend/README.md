@@ -78,6 +78,8 @@ Students (admin-only except /me):
 
 Incomes:
 - GET    /api/incomes?month=&year=&student_id=
+- GET    /api/incomes/mine  (student) — the signed-in student's own
+         contributions, optionally ?month=&year=
 - POST   /api/incomes  (admin) {student_id, date, amount, description}
 
 Expenses:
@@ -92,6 +94,11 @@ Messages:
 Reports:
 - GET    /api/reports/monthly?month=&year=
 - GET    /api/reports/student-contributions?month=&year=
+         Contributors for that month; each student now also carries their
+         `incomes` rows for the month (used by the student Reports page).
+- GET    /api/reports/all-students
+         Every student with all-time `total` contributed and
+         `contribution_count` (used by the student Reports page).
 
 ## Connecting Flutter
 

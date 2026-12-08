@@ -18,6 +18,9 @@ class MockStudent {
   final double paid;
   bool hasResponded = false;
   String? response;
+  // All-time / selected-month contribution count, filled in by the
+  // reports endpoints (0 when the server did not provide one).
+  int contributionCount = 0;
 }
 
 class MockMessage {

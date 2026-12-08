@@ -62,6 +62,52 @@ class IncomeController
         ], $rows)]);
     }
 
+    /** The signed-in student's own contributions (student only). */
+    public function mine(): void
+    {
+        $this->auth->requireAuth();
+        if ($this->user['role'] !== 'student') {
+            Response::forbidden('Student access required.');
+        }
+        $studentId = $this->user['student_id'] ?? null;
+        if ($studentId === null) {
+            $lookup = $this->pdo->prepare(
+                'SELECT id FROM students WHERE user_id = ? LIMIT 1'
+            );
+            $lookup->execute([$this->user['id']]);
+            $row = $lookup->fetch();
+            $studentId = $row === false ? null : (int)$row['id'];
+        }
+        if ($studentId === null) {
+            Response::notFound('Student profile not found.');
+        }
+
+        $month = isset($_GET['month']) ? (int)$_GET['month'] : null;
+        $year  = isset($_GET['year']) ? (int)$_GET['year'] : null;
+        $sql = 'SELECT id, student_id, date, amount, description
+                FROM incomes WHERE student_id = ?';
+        $params = [$studentId];
+        if ($year !== null) {
+            $sql .= ' AND YEAR(date) = ?';
+            $params[] = $year;
+        }
+        if ($month !== null) {
+            $sql .= ' AND MONTH(date) = ?';
+            $params[] = $month;
+        }
+        $sql .= ' ORDER BY date DESC, id DESC';
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+        Response::ok(['incomes' => array_map(fn($r) => [
+            'id' => (int)$r['id'],
+            'student_id' => (int)$r['student_id'],
+            'date' => $r['date'],
+            'amount' => (float)$r['amount'],
+            'description' => $r['description'],
+        ], $rows)]);
+    }
+
     public function create(): void
     {
         $this->auth->requireAdmin();

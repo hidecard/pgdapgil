@@ -19,6 +19,13 @@ class _PrototypeAppState extends State<PrototypeApp> {
   List<MockIncome> _incomes = [];
   List<MockExpense> _expenses = [];
   List<MockMonthlyStatement> _monthlyStatements = [];
+  // Student-side reports data (loaded for student logins, since the
+  // admin-only /students and /incomes endpoints reject students):
+  // every student with all-time totals, and this month's contributors.
+  List<MockStudent> _allStudents = [];
+  List<MockStudent> _monthlyStudents = [];
+  List<MockIncome> _monthlyIncomes = [];
+  double _monthlyTotalIncome = 0;
 
   PortalRole _role = PortalRole.student;
   MockStudent? _currentStudent;
@@ -91,6 +98,10 @@ class _PrototypeAppState extends State<PrototypeApp> {
       _incomes = [];
       _expenses = [];
       _monthlyStatements = [];
+      _allStudents = [];
+      _monthlyStudents = [];
+      _monthlyIncomes = [];
+      _monthlyTotalIncome = 0;
       _replyController.clear();
     });
   }
@@ -187,11 +198,79 @@ class _PrototypeAppState extends State<PrototypeApp> {
           .where((m) => m.studentIds.contains(studentId))
           .toList();
 
+      // The student's own contributions: this fills Home ("This month"
+      // and "Recent transactions"), which used to stay empty because
+      // /incomes is admin-only.
+      final ownIncomesData = await _api.get('/incomes/mine');
+      _incomes = (ownIncomesData['incomes'] as List? ?? [])
+          .map((e) => MockIncome(
+                studentId: (e['student_id'] as num?)?.toInt() ?? studentId,
+                date: DateTime.tryParse(e['date'] as String? ?? '') ?? DateTime.now(),
+                amount: (e['amount'] as num?)?.toDouble() ?? 0.0,
+                description: e['description'] as String? ?? '',
+              ))
+          .toList();
+
+      // All students with all-time totals, for the Reports page.
+      final allStudentsData = await _api.get('/reports/all-students');
+      _allStudents = (allStudentsData['students'] as List? ?? [])
+          .map((e) => MockStudent(
+                id: (e['id'] as num?)?.toInt() ?? 0,
+                name: e['name'] as String? ?? '',
+                rollNo: e['roll_no'] as String? ?? '',
+                balance: 0,
+                paid: (e['total'] as num?)?.toDouble() ?? 0.0,
+              )
+              ..contributionCount =
+                  (e['contribution_count'] as num?)?.toInt() ?? 0)
+          .toList();
+
+      await _loadStudentContributions();
+
       if (mounted) setState(() {});
     } catch (e, stack) {
       print('Profile load error: $e');
       print(stack);
       _showSnackBar('Failed to load profile: $e');
+    }
+  }
+
+  /// Monthly contributions for the student Reports page, for the
+  /// currently selected month/year. Called on login and whenever the
+  /// student changes the month or year filter.
+  Future<void> _loadStudentContributions() async {
+    try {
+      final data = await _api.get(
+        '/reports/student-contributions?month=$_studentReportMonth&year=$_studentReportYear',
+      );
+      _monthlyTotalIncome =
+          (data['total_income'] as num?)?.toDouble() ?? 0.0;
+      _monthlyStudents = [];
+      _monthlyIncomes = [];
+      for (final e in (data['students'] as List? ?? [])) {
+        final student = MockStudent(
+          id: (e['id'] as num?)?.toInt() ?? 0,
+          name: e['name'] as String? ?? '',
+          rollNo: e['roll_no'] as String? ?? '',
+          balance: 0,
+          paid: (e['total'] as num?)?.toDouble() ?? 0.0,
+        )..contributionCount =
+            (e['contribution_count'] as num?)?.toInt() ?? 0;
+        _monthlyStudents.add(student);
+        for (final inc in (e['incomes'] as List? ?? [])) {
+          _monthlyIncomes.add(MockIncome(
+            studentId: student.id,
+            date: DateTime.tryParse(inc['date'] as String? ?? '') ?? DateTime.now(),
+            amount: (inc['amount'] as num?)?.toDouble() ?? 0.0,
+            description: inc['description'] as String? ?? '',
+          ));
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (e, stack) {
+      print('Contributions load error: $e');
+      print(stack);
+      _showSnackBar('Failed to load contributions: $e');
     }
   }
 
@@ -463,15 +542,18 @@ class _PrototypeAppState extends State<PrototypeApp> {
                           ? const Center(child: CircularProgressIndicator())
                           : _StudentProfile(student: student)
                       : _StudentReportsPage(
-                          students: _students,
-                          incomes: _incomes,
+                          students: _monthlyStudents,
+                          incomes: _monthlyIncomes,
+                          allStudents: _allStudents,
                           selectedMonth: _studentReportMonth,
                           selectedYear: _studentReportYear,
                           onMonthChanged: (month) {
                             setState(() => _studentReportMonth = month);
+                            _loadStudentContributions();
                           },
                           onYearChanged: (year) {
                             setState(() => _studentReportYear = year);
+                            _loadStudentContributions();
                           },
                         ),
             ),

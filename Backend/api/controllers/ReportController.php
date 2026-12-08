@@ -94,6 +94,25 @@ class ReportController
         $totalStmt->execute([$year, $month]);
         $totalIncome = (float)$totalStmt->fetchColumn();
 
+        // Per-student income rows for the month, so the app can show the
+        // contribution detail sheet without another request.
+        $incStmt = $this->pdo->prepare(
+            'SELECT id, student_id, date, amount, description FROM incomes
+             WHERE YEAR(date) = ? AND MONTH(date) = ?
+             ORDER BY date DESC, id DESC'
+        );
+        $incStmt->execute([$year, $month]);
+        $incomesByStudent = [];
+        foreach ($incStmt->fetchAll() as $inc) {
+            $incomesByStudent[(int)$inc['student_id']][] = [
+                'id' => (int)$inc['id'],
+                'student_id' => (int)$inc['student_id'],
+                'date' => $inc['date'],
+                'amount' => (float)$inc['amount'],
+                'description' => $inc['description'],
+            ];
+        }
+
         Response::ok([
             'month' => $month,
             'year' => $year,
@@ -104,7 +123,32 @@ class ReportController
                 'roll_no' => $r['roll_no'],
                 'contribution_count' => (int)$r['contribution_count'],
                 'total' => (float)$r['total'],
+                'incomes' => $incomesByStudent[(int)$r['id']] ?? [],
             ], $rows),
         ]);
+    }
+
+    /** All students with their all-time totals (any signed-in user). */
+    public function allStudents(): void
+    {
+        $stmt = $this->pdo->query(
+            'SELECT s.id, s.name, s.roll_no,
+                    COUNT(i.id) AS contribution_count,
+                    COALESCE(SUM(i.amount), 0) AS total,
+                    MAX(i.date) AS last_contribution
+             FROM students s
+             LEFT JOIN incomes i ON i.student_id = s.id
+             GROUP BY s.id, s.name, s.roll_no
+             ORDER BY total DESC, s.name ASC'
+        );
+        $rows = $stmt->fetchAll();
+        Response::ok(['students' => array_map(fn($r) => [
+            'id' => (int)$r['id'],
+            'name' => $r['name'],
+            'roll_no' => $r['roll_no'],
+            'contribution_count' => (int)$r['contribution_count'],
+            'total' => (float)$r['total'],
+            'last_contribution' => $r['last_contribution'],
+        ], $rows)]);
     }
 }

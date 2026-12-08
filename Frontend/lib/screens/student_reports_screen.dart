@@ -4,14 +4,20 @@ class _StudentReportsPage extends StatelessWidget {
   const _StudentReportsPage({
     required this.students,
     required this.incomes,
+    required this.allStudents,
     required this.selectedMonth,
     required this.selectedYear,
     required this.onMonthChanged,
     required this.onYearChanged,
   });
 
+  /// Contributors in the selected month (students + their incomes).
   final List<MockStudent> students;
   final List<MockIncome> incomes;
+
+  /// Every student in the class, with all-time totals in `paid` and
+  /// `contributionCount`.
+  final List<MockStudent> allStudents;
   final int selectedMonth;
   final int selectedYear;
   final ValueChanged<int> onMonthChanged;
@@ -160,6 +166,25 @@ class _StudentReportsPage extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
+        const SizedBox(height: 22),
+        _SectionTitle(
+          title: 'All students',
+          trailing: '${allStudents.length} students',
+        ),
+        const SizedBox(height: 12),
+        if (allStudents.isEmpty)
+          const _Panel(
+            child: _EmptyState(
+              icon: Icons.people_alt_outlined,
+              title: 'No students yet',
+              subtitle: 'Students will appear here once added.',
+            ),
+          )
+        else
+          for (final student in allStudents) ...[
+            _AllStudentRow(student: student),
+            const SizedBox(height: 10),
+          ],
         const SizedBox(height: 8),
         const _InfoBanner(
           icon: Icons.lock_outline_rounded,
@@ -168,6 +193,47 @@ class _StudentReportsPage extends StatelessWidget {
               'Student accounts cannot add, edit, or remove transactions.',
         ),
       ],
+    );
+  }
+}
+
+/// One row of the "All students" list: name, roll number, all-time
+/// total contributed and number of payments. Read-only, no tap action.
+class _AllStudentRow extends StatelessWidget {
+  const _AllStudentRow({required this.student});
+
+  final MockStudent student;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Panel(
+      child: Row(
+        children: [
+          _InitialsAvatar(name: student.name),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  student.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${student.rollNo} · ${student.contributionCount} '
+                  '${student.contributionCount == 1 ? 'payment' : 'payments'}',
+                  style: const TextStyle(color: _muted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            _money(student.paid),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
     );
   }
 }

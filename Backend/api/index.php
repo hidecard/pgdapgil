@@ -146,6 +146,8 @@ try {
         $ctrl = new IncomeController($pdo, $auth, $user);
         if ($method === 'GET' && $id === null) {
             $ctrl->list();
+        } elseif ($method === 'GET' && $id === 'mine') {
+            $ctrl->mine();
         } elseif ($method === 'POST' && $id === null) {
             $ctrl->create();
         } elseif ($method === 'PUT' && $id !== null) {
@@ -195,6 +197,8 @@ try {
         $ctrl = new ReportController($pdo, $auth, $user);
         if ($method === 'GET' && $id === null) {
             $ctrl->list();
+        } elseif ($method === 'GET' && $id === 'all-students') {
+            $ctrl->allStudents();
         } elseif ($method === 'GET' && $id === 'monthly') {
             $ctrl->monthly();
         } elseif ($method === 'GET' && $id === 'student-contributions') {
