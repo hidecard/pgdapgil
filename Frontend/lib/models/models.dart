@@ -23,6 +23,24 @@ class MockStudent {
   int contributionCount = 0;
 }
 
+/// A student group created by the admin. Members carry their all-time
+/// total in `paid` (see GroupController::loadGroup).
+class MockGroup {
+  MockGroup({
+    required this.id,
+    required this.name,
+    this.description,
+    required this.members,
+    required this.totalContributed,
+  });
+
+  final int id;
+  final String name;
+  final String? description;
+  final List<MockStudent> members;
+  final double totalContributed;
+}
+
 class MockMessage {
   MockMessage({
     required this.text,

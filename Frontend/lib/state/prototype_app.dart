@@ -26,6 +26,8 @@ class _PrototypeAppState extends State<PrototypeApp> {
   List<MockStudent> _monthlyStudents = [];
   List<MockIncome> _monthlyIncomes = [];
   double _monthlyTotalIncome = 0;
+  // Admin-managed student groups; the list is visible to students too.
+  List<MockGroup> _groups = [];
 
   PortalRole _role = PortalRole.student;
   MockStudent? _currentStudent;
@@ -102,6 +104,7 @@ class _PrototypeAppState extends State<PrototypeApp> {
       _monthlyStudents = [];
       _monthlyIncomes = [];
       _monthlyTotalIncome = 0;
+      _groups = [];
       _replyController.clear();
     });
   }
@@ -163,6 +166,8 @@ class _PrototypeAppState extends State<PrototypeApp> {
                 totalRemaining: (e['total_remaining'] as num?)?.toDouble() ?? 0.0,
               ))
           .toList();
+
+      await _loadGroups();
 
       if (mounted) setState(() {});
     } catch (e, stack) {
@@ -226,12 +231,96 @@ class _PrototypeAppState extends State<PrototypeApp> {
           .toList();
 
       await _loadStudentContributions();
+      await _loadGroups();
 
       if (mounted) setState(() {});
     } catch (e, stack) {
       print('Profile load error: $e');
       print(stack);
       _showSnackBar('Failed to load profile: $e');
+    }
+  }
+
+  /// Group list, visible to both admin and students.
+  Future<void> _loadGroups() async {
+    try {
+      final data = await _api.get('/groups');
+      _groups = (data['groups'] as List? ?? [])
+          .map((e) => _parseGroup(e as Map<String, dynamic>))
+          .toList();
+      if (mounted) setState(() {});
+    } catch (e, stack) {
+      print('Groups load error: $e');
+      print(stack);
+    }
+  }
+
+  MockGroup _parseGroup(Map<String, dynamic> e) {
+    return MockGroup(
+      id: (e['id'] as num?)?.toInt() ?? 0,
+      name: e['name'] as String? ?? '',
+      description: (e['description'] as String?)?.isEmpty ?? true
+          ? null
+          : e['description'] as String?,
+      members: ((e['members'] as List? ?? [])
+          .map((m) => MockStudent(
+                id: (m['id'] as num?)?.toInt() ?? 0,
+                name: m['name'] as String? ?? '',
+                rollNo: m['roll_no'] as String? ?? '',
+                balance: 0,
+                paid: (m['total_paid'] as num?)?.toDouble() ?? 0.0,
+              ))
+          .toList()),
+      totalContributed: (e['total_contributed'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+
+  Future<bool> _createGroup({
+    required String name,
+    String? description,
+    required List<int> studentIds,
+  }) async {
+    try {
+      await _api.post('/groups', {
+        'name': name,
+        'description': description ?? '',
+        'student_ids': studentIds,
+      });
+      await _loadGroups();
+      return true;
+    } catch (e) {
+      _showSnackBar(e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> _updateGroup(
+    MockGroup group, {
+    required String name,
+    String? description,
+    required List<int> studentIds,
+  }) async {
+    try {
+      await _api.put('/groups/${group.id}', {
+        'name': name,
+        'description': description ?? '',
+        'student_ids': studentIds,
+      });
+      await _loadGroups();
+      return true;
+    } catch (e) {
+      _showSnackBar(e.toString());
+      return false;
+    }
+  }
+
+  Future<void> _deleteGroup(MockGroup group) async {
+    try {
+      await _api.delete('/groups/${group.id}');
+      await _loadGroups();
+      _showSnackBar('Group "${group.name}" deleted.');
+    } catch (e) {
+      _showSnackBar(e.toString());
     }
   }
 
@@ -478,9 +567,13 @@ class _PrototypeAppState extends State<PrototypeApp> {
                       ? _selectedTab == 1
                           ? _StudentDirectory(
                               students: _students,
+                              groups: _groups,
                               onAdd: _addStudent,
                               onUpdate: _updateStudent,
                               onDelete: _deleteStudent,
+                              onCreateGroup: _createGroup,
+                              onUpdateGroup: _updateGroup,
+                              onDeleteGroup: _deleteGroup,
                             )
                           : _selectedTab == 2
                           ? _AdminReportsPage(
@@ -545,6 +638,7 @@ class _PrototypeAppState extends State<PrototypeApp> {
                           students: _monthlyStudents,
                           incomes: _monthlyIncomes,
                           allStudents: _allStudents,
+                          groups: _groups,
                           selectedMonth: _studentReportMonth,
                           selectedYear: _studentReportYear,
                           onMonthChanged: (month) {

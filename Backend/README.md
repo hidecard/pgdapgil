@@ -91,6 +91,18 @@ Messages:
 - POST   /api/messages        (admin) {text, student_ids: [..]}
 - POST   /api/messages/:id/response (student) {response}
 
+Groups (GET: any signed-in user, write: admin-only):
+- GET    /api/groups
+- GET    /api/groups/:id
+- POST   /api/groups  (admin) {name, description?, student_ids: [..]} -> 201 {group}
+- PUT    /api/groups/:id (admin) {name, description?, student_ids: [..]}
+         Replaces the member list. Unknown id -> 404, unknown student id -> 422.
+- DELETE /api/groups/:id (admin)
+         Unknown id -> 404. Members are removed with the group (FK cascade).
+         Existing databases need the new tables first:
+         `mysql -u root -p pgda_phil < backend/migrations/002_add_groups.sql`
+         (fresh installs get them from schema.sql).
+
 Reports:
 - GET    /api/reports/monthly?month=&year=
 - GET    /api/reports/student-contributions?month=&year=

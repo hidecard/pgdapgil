@@ -93,12 +93,17 @@ class _AdminOverview extends StatelessWidget {
 class _StudentDirectory extends StatelessWidget {
   const _StudentDirectory({
     required this.students,
+    required this.groups,
     required this.onAdd,
     required this.onUpdate,
     required this.onDelete,
+    required this.onCreateGroup,
+    required this.onUpdateGroup,
+    required this.onDeleteGroup,
   });
 
   final List<MockStudent> students;
+  final List<MockGroup> groups;
   final Future<bool> Function({
     required String name,
     required String rollNo,
@@ -116,6 +121,20 @@ class _StudentDirectory extends StatelessWidget {
   })
   onUpdate;
   final ValueChanged<MockStudent> onDelete;
+  final Future<bool> Function({
+    required String name,
+    String? description,
+    required List<int> studentIds,
+  })
+  onCreateGroup;
+  final Future<bool> Function(
+    MockGroup group, {
+    required String name,
+    String? description,
+    required List<int> studentIds,
+  })
+  onUpdateGroup;
+  final ValueChanged<MockGroup> onDeleteGroup;
 
   Future<void> _openForm(BuildContext context, {MockStudent? student}) async {
     await showModalBottomSheet<void>(
@@ -147,6 +166,59 @@ class _StudentDirectory extends StatelessWidget {
               ),
       ),
     );
+  }
+
+  Future<void> _openGroupForm(BuildContext context, {MockGroup? group}) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _GroupFormSheet(
+        group: group,
+        students: students,
+        onSave: ({
+          required String name,
+          String? description,
+          required List<int> studentIds,
+        }) => group == null
+            ? onCreateGroup(
+                name: name,
+                description: description,
+                studentIds: studentIds,
+              )
+            : onUpdateGroup(
+                group,
+                name: name,
+                description: description,
+                studentIds: studentIds,
+              ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteGroup(BuildContext context, MockGroup group) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete group "${group.name}"?'),
+        content: const Text(
+          'This deletes the group only. The students in it stay '
+          'registered and keep their contribution records.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62828)),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) onDeleteGroup(group);
   }
 
   Future<void> _confirmDelete(BuildContext context, MockStudent student) async {
@@ -296,6 +368,111 @@ class _StudentDirectory extends StatelessWidget {
                       _openForm(context, student: student);
                     } else if (action == 'delete') {
                       _confirmDelete(context, student);
+                    }
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Text('Edit'),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text(
+                        'Delete',
+                        style: TextStyle(color: Color(0xFFC62828)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 16),
+        const _PageHeading(
+          eyebrow: 'STUDENT GROUPS',
+          title: 'Groups',
+          subtitle: 'Group students together. The group list is also visible to students.',
+        ),
+        _PrimaryButton(
+          key: const Key('add-group-button'),
+          label: 'Create group',
+          icon: Icons.group_add_outlined,
+          onPressed: () => _openGroupForm(context),
+        ),
+        const SizedBox(height: 14),
+        if (groups.isEmpty)
+          const _Panel(
+            child: _EmptyState(
+              icon: Icons.groups_2_outlined,
+              title: 'No groups yet',
+              subtitle: 'Create your first group to organise students.',
+            ),
+          ),
+        for (final group in groups) ...[
+          _Panel(
+            child: Row(
+              children: [
+                const Icon(Icons.groups_outlined, color: _ink),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group.name,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${group.members.length} '
+                        '${group.members.length == 1 ? 'member' : 'members'} · '
+                        '${group.members.map((m) => m.name).join(', ')}',
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (group.description != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          group.description!,
+                          style: const TextStyle(color: _muted, fontSize: 11),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      _money(group.totalContributed),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'CONTRIBUTED',
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: 9,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 10),
+                PopupMenuButton<String>(
+                  key: Key('group-menu-${group.id}'),
+                  tooltip: 'Group actions',
+                  icon: const Icon(Icons.more_vert, color: _ink, size: 20),
+                  onSelected: (action) {
+                    if (action == 'edit') {
+                      _openGroupForm(context, group: group);
+                    } else if (action == 'delete') {
+                      _confirmDeleteGroup(context, group);
                     }
                   },
                   itemBuilder: (context) => const [
@@ -528,6 +705,182 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                     : isEdit
                     ? 'Save changes'
                     : 'Add student',
+                icon: Icons.check_rounded,
+                onPressed: _save,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet for creating / editing a group: name, optional
+/// description, and a checklist of students to include.
+class _GroupFormSheet extends StatefulWidget {
+  const _GroupFormSheet({
+    required this.group,
+    required this.students,
+    required this.onSave,
+  });
+
+  final MockGroup? group;
+  final List<MockStudent> students;
+  final Future<bool> Function({
+    required String name,
+    String? description,
+    required List<int> studentIds,
+  })
+  onSave;
+
+  @override
+  State<_GroupFormSheet> createState() => _GroupFormSheetState();
+}
+
+class _GroupFormSheetState extends State<_GroupFormSheet> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _descriptionController;
+  late final Set<int> _selectedIds;
+  String? _error;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final group = widget.group;
+    _nameController = TextEditingController(text: group?.name ?? '');
+    _descriptionController = TextEditingController(
+      text: group?.description ?? '',
+    );
+    _selectedIds = group?.members.map((m) => m.id).toSet() ?? <int>{};
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Enter a group name.');
+      return;
+    }
+    setState(() => _isSaving = true);
+    final ok = await widget.onSave(
+      name: name,
+      description: _descriptionController.text.trim().isEmpty
+          ? null
+          : _descriptionController.text.trim(),
+      studentIds: _selectedIds.toList(),
+    );
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+    if (ok) {
+      Navigator.pop(context);
+    } else {
+      setState(() => _error = 'Could not save the group. Try again.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEdit = widget.group != null;
+    return SafeArea(
+      top: false,
+      child: Container(
+        decoration: const BoxDecoration(
+          color: _canvas,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            20 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isEdit ? 'Edit group' : 'Create group',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _LabeledField(
+                key: const Key('group-form-name-field'),
+                label: 'Group name',
+                controller: _nameController,
+                hint: 'e.g. Group A',
+              ),
+              const SizedBox(height: 12),
+              _LabeledField(
+                key: const Key('group-form-description-field'),
+                label: 'Description (optional)',
+                controller: _descriptionController,
+                hint: 'e.g. Morning class students',
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Members',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              if (widget.students.isEmpty)
+                const Text(
+                  'No students yet. Add students first.',
+                  style: TextStyle(color: _muted, fontSize: 12),
+                )
+              else
+                for (final student in widget.students)
+                  CheckboxListTile(
+                    key: Key('group-member-${student.id}'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(student.name),
+                    subtitle: Text(student.rollNo),
+                    value: _selectedIds.contains(student.id),
+                    onChanged: (selected) {
+                      setState(() {
+                        if (selected == true) {
+                          _selectedIds.add(student.id);
+                        } else {
+                          _selectedIds.remove(student.id);
+                        }
+                      });
+                    },
+                  ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(color: Color(0xFFC62828))),
+              ],
+              const SizedBox(height: 16),
+              _PrimaryButton(
+                key: Key(
+                  isEdit ? 'save-group-button' : 'add-group-save-button',
+                ),
+                label: _isSaving
+                    ? 'Saving...'
+                    : isEdit
+                    ? 'Save changes'
+                    : 'Create group',
                 icon: Icons.check_rounded,
                 onPressed: _save,
               ),

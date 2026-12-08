@@ -5,6 +5,7 @@ class _StudentReportsPage extends StatelessWidget {
     required this.students,
     required this.incomes,
     required this.allStudents,
+    required this.groups,
     required this.selectedMonth,
     required this.selectedYear,
     required this.onMonthChanged,
@@ -18,6 +19,9 @@ class _StudentReportsPage extends StatelessWidget {
   /// Every student in the class, with all-time totals in `paid` and
   /// `contributionCount`.
   final List<MockStudent> allStudents;
+
+  /// Admin-created student groups (visible to students too).
+  final List<MockGroup> groups;
   final int selectedMonth;
   final int selectedYear;
   final ValueChanged<int> onMonthChanged;
@@ -185,6 +189,25 @@ class _StudentReportsPage extends StatelessWidget {
             _AllStudentRow(student: student),
             const SizedBox(height: 10),
           ],
+        const SizedBox(height: 22),
+        _SectionTitle(
+          title: 'Groups',
+          trailing: '${groups.length} ${groups.length == 1 ? 'group' : 'groups'}',
+        ),
+        const SizedBox(height: 12),
+        if (groups.isEmpty)
+          const _Panel(
+            child: _EmptyState(
+              icon: Icons.groups_2_outlined,
+              title: 'No groups yet',
+              subtitle: 'Groups created by the admin will appear here.',
+            ),
+          )
+        else
+          for (final group in groups) ...[
+            _GroupCard(group: group),
+            const SizedBox(height: 10),
+          ],
         const SizedBox(height: 8),
         const _InfoBanner(
           icon: Icons.lock_outline_rounded,
@@ -231,6 +254,55 @@ class _AllStudentRow extends StatelessWidget {
           Text(
             _money(student.paid),
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One group card on the student Reports page: name, description,
+/// members and the group's total contributed. Read-only.
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({required this.group});
+
+  final MockGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.groups_outlined, color: _ink),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  group.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              Text(
+                _money(group.totalContributed),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          if (group.description != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              group.description!,
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            '${group.members.length} '
+            '${group.members.length == 1 ? 'member' : 'members'}: '
+            '${group.members.map((m) => m.name).join(', ')}',
+            style: const TextStyle(color: _muted, fontSize: 12),
           ),
         ],
       ),

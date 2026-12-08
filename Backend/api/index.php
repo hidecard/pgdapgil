@@ -70,6 +70,7 @@ require_once __DIR__ . '/controllers/IncomeController.php';
 require_once __DIR__ . '/controllers/ExpenseController.php';
 require_once __DIR__ . '/controllers/MessageController.php';
 require_once __DIR__ . '/controllers/ReportController.php';
+require_once __DIR__ . '/controllers/GroupController.php';
 
 $pdo  = $pdo; // from config/database.php
 $auth = new Auth($pdo, $api['token_ttl_seconds']);
@@ -188,6 +189,25 @@ try {
             $ctrl->respond((int)$id);
         } else {
             Response::notFound('Message endpoint not found.');
+        }
+        exit;
+    }
+
+    // ============ GROUPS ============
+    if ($resource === 'groups') {
+        $ctrl = new GroupController($pdo, $auth, $user);
+        if ($method === 'GET' && $id === null) {
+            $ctrl->list();
+        } elseif ($method === 'GET' && $id !== null) {
+            $ctrl->get((int)$id);
+        } elseif ($method === 'POST' && $id === null) {
+            $ctrl->create();
+        } elseif ($method === 'PUT' && $id !== null) {
+            $ctrl->update((int)$id);
+        } elseif ($method === 'DELETE' && $id !== null) {
+            $ctrl->delete((int)$id);
+        } else {
+            Response::notFound('Group endpoint not found.');
         }
         exit;
     }
