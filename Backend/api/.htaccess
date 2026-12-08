@@ -1,0 +1,14 @@
+# PGDA Phil - PHP Backend .htaccess
+# Routes all API requests to index.php (front controller)
+
+RewriteEngine On
+
+# Authorization header passthrough (required for Bearer token on some setups)
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# If the requested file/directory exists, serve it directly
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+
+# Route everything else to the API front controller
+RewriteRule ^ index.php [QSA,L]

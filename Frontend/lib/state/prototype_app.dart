@@ -1,0 +1,488 @@
+part of '../app.dart';
+
+class PrototypeApp extends StatefulWidget {
+  const PrototypeApp({super.key});
+
+  @override
+  State<PrototypeApp> createState() => _PrototypeAppState();
+}
+
+class _PrototypeAppState extends State<PrototypeApp> {
+  final _api = ApiService();
+  final _nameController = TextEditingController(text: 'STU-001');
+  final _passwordController = TextEditingController(text: '123456');
+  final _broadcastController = TextEditingController();
+  final _replyController = TextEditingController();
+
+  List<MockStudent> _students = [];
+  List<MockMessage> _messages = [];
+  List<MockIncome> _incomes = [];
+  List<MockExpense> _expenses = [];
+  List<MockMonthlyStatement> _monthlyStatements = [];
+
+  PortalRole _role = PortalRole.student;
+  MockStudent? _currentStudent;
+  int _selectedTab = 0;
+  int _selectedReportMonth = 0;
+  int _selectedReportYear = 2026;
+  int _studentReportMonth = 12;
+  int _studentReportYear = 2026;
+  bool _isSignedIn = false;
+  bool _isLoading = false;
+  final _selectedStudentIds = <int>{1, 2, 3};
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _passwordController.dispose();
+    _broadcastController.dispose();
+    _replyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    final username = _nameController.text.trim();
+    final password = _passwordController.text;
+    if (username.isEmpty || password.isEmpty) {
+      _showSnackBar('Enter your account and password.');
+      return;
+    }
+    setState(() => _isLoading = true);
+    try {
+      final data = await _api.post('/auth/login', {
+        'username': username,
+        'password': password,
+      });
+      print('Login response: $data');
+      _api.setToken(data['token']);
+      final user = data['user'];
+      print('User data: $user');
+      setState(() {
+        _role = PortalRole.values.firstWhere(
+          (r) => r.name == user['role'],
+          orElse: () => PortalRole.student,
+        );
+        _isSignedIn = true;
+        _selectedTab = 0;
+      });
+      if (_role == PortalRole.student) {
+        await _loadStudentProfile();
+      } else {
+        await _loadDashboardData();
+      }
+    } catch (e, stack) {
+      print('Login error: $e');
+      print(stack);
+      _showSnackBar(e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _signOut() {
+    _api.clearToken();
+    setState(() {
+      _isSignedIn = false;
+      _selectedTab = 0;
+      _role = PortalRole.student;
+      _currentStudent = null;
+      _students = [];
+      _messages = [];
+      _incomes = [];
+      _expenses = [];
+      _monthlyStatements = [];
+      _replyController.clear();
+    });
+  }
+
+  Future<void> _loadDashboardData() async {
+    try {
+      final studentsData = await _api.get('/students');
+      _students = (studentsData['students'] as List? ?? [])
+          .map((e) => MockStudent(
+                id: (e['id'] as num?)?.toInt() ?? 0,
+                name: e['name'] as String? ?? '',
+                rollNo: e['roll_no'] as String? ?? '',
+                balance: (e['balance'] as num?)?.toDouble() ?? 0.0,
+                paid: (e['paid'] as num?)?.toDouble() ?? 0.0,
+              )
+              ..hasResponded = (e['has_responded'] as bool?) ?? false
+              ..response = e['response'] as String?)
+          .toList();
+
+      final incomesData = await _api.get('/incomes');
+      _incomes = (incomesData['incomes'] as List? ?? [])
+          .map((e) => MockIncome(
+                studentId: (e['student_id'] as num?)?.toInt() ?? 0,
+                date: DateTime.tryParse(e['date'] as String? ?? '') ?? DateTime.now(),
+                amount: (e['amount'] as num?)?.toDouble() ?? 0.0,
+                description: e['description'] as String? ?? '',
+              ))
+          .toList();
+
+      final expensesData = await _api.get('/expenses');
+      _expenses = (expensesData['expenses'] as List? ?? [])
+          .map((e) => MockExpense(
+                date: DateTime.tryParse(e['date'] as String? ?? '') ?? DateTime.now(),
+                amount: (e['amount'] as num?)?.toDouble() ?? 0.0,
+                description: e['description'] as String? ?? '',
+                voucherImage: e['voucher_image'] as String?,
+              ))
+          .toList();
+
+      final messagesData = await _api.get('/messages');
+      _messages = (messagesData['messages'] as List? ?? [])
+          .map((e) => MockMessage(
+                text: e['text'] as String? ?? '',
+                date: DateTime.tryParse(e['created_at'] as String? ?? '') ?? DateTime.now(),
+                studentIds: (e['student_ids'] as List? ?? []).cast<int>().toSet(),
+              ))
+          .toList();
+
+      final statementsData = await _api.get('/reports');
+      _monthlyStatements = (statementsData['statements'] as List? ?? [])
+          .map((e) => MockMonthlyStatement(
+                date: DateTime(
+                  (e['year'] as num?)?.toInt() ?? DateTime.now().year,
+                  (e['month'] as num?)?.toInt() ?? 1,
+                ),
+                incomeAmount: (e['income_amount'] as num?)?.toDouble() ?? 0.0,
+                expenseAmount: (e['expense_amount'] as num?)?.toDouble() ?? 0.0,
+                balance: (e['balance'] as num?)?.toDouble() ?? 0.0,
+                totalRemaining: (e['total_remaining'] as num?)?.toDouble() ?? 0.0,
+              ))
+          .toList();
+
+      if (mounted) setState(() {});
+    } catch (e, stack) {
+      print('Dashboard load error: $e');
+      print(stack);
+      _showSnackBar('Failed to load data: $e');
+    }
+  }
+
+  Future<void> _loadStudentProfile() async {
+    try {
+      await _api.get('/auth/me');
+      final studentData = await _api.get('/students/me');
+      final s = studentData['student'] as Map<String, dynamic>? ?? {};
+      _currentStudent = MockStudent(
+        id: (s['id'] as num?)?.toInt() ?? 0,
+        name: s['name'] as String? ?? '',
+        rollNo: s['roll_no'] as String? ?? '',
+        balance: (s['balance'] as num?)?.toDouble() ?? 0.0,
+        paid: (s['paid'] as num?)?.toDouble() ?? 0.0,
+      )
+      ..hasResponded = (s['has_responded'] as bool?) ?? false
+      ..response = s['response'] as String?;
+
+      final messagesData = await _api.get('/messages');
+      final studentId = _currentStudent!.id;
+      _messages = (messagesData['messages'] as List? ?? [])
+          .map((e) => MockMessage(
+                text: e['text'] as String? ?? '',
+                date: DateTime.tryParse(e['created_at'] as String? ?? '') ?? DateTime.now(),
+                studentIds: (e['student_ids'] as List? ?? []).cast<int>().toSet(),
+              ))
+          .where((m) => m.studentIds.contains(studentId))
+          .toList();
+
+      if (mounted) setState(() {});
+    } catch (e, stack) {
+      print('Profile load error: $e');
+      print(stack);
+      _showSnackBar('Failed to load profile: $e');
+    }
+  }
+
+  void _showSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _sendBroadcast() async {
+    final message = _broadcastController.text.trim();
+    if (message.isEmpty) {
+      _showSnackBar('Write a message before sending.');
+      return;
+    }
+    if (_selectedStudentIds.isEmpty) {
+      _showSnackBar('Select at least one student.');
+      return;
+    }
+    try {
+      await _api.post('/messages', {
+        'text': message,
+        'student_ids': _selectedStudentIds.toList(),
+      });
+      _broadcastController.clear();
+      await _loadDashboardData();
+      _showSnackBar('Message sent to ${_selectedStudentIds.length} student(s).');
+    } catch (e) {
+      _showSnackBar(e.toString());
+    }
+  }
+
+  Future<void> _sendStudentResponse() async {
+    final student = _currentStudent;
+    final response = _replyController.text.trim();
+    if (student == null) return;
+    if (response.isEmpty) {
+      _showSnackBar('Write a response before sending.');
+      return;
+    }
+    try {
+      final messagesData = await _api.get('/messages');
+      final all = (messagesData['messages'] as List? ?? [])
+          .cast<Map<String, dynamic>>();
+      final mine = all.firstWhere(
+        (e) => (e['student_ids'] as List? ?? []).cast<int>().contains(student.id),
+        orElse: () => <String, dynamic>{},
+      );
+      if (mine.isEmpty) {
+        _showSnackBar('No message to respond to.');
+        return;
+      }
+      final messageId = mine['id'];
+      await _api.post('/messages/$messageId/response', {
+        'response': response,
+      });
+      _replyController.clear();
+      await _loadStudentProfile();
+      _showSnackBar('Your response has been sent.');
+    } catch (e, stack) {
+      print('Send response error: $e');
+      print(stack);
+      _showSnackBar(e.toString());
+    }
+  }
+
+  Future<void> _addIncome(MockIncome income) async {
+    try {
+      await _api.post('/incomes', {
+        'student_id': income.studentId,
+        'date': income.date.toIso8601String().substring(0, 10),
+        'amount': income.amount,
+        'description': income.description,
+      });
+      await _loadDashboardData();
+    } catch (e) {
+      _showSnackBar(e.toString());
+    }
+  }
+
+  Future<void> _addExpense(MockExpense expense, {XFile? voucherFile}) async {
+    try {
+      await _api.postMultipart(
+        '/expenses',
+        fields: {
+          'date': expense.date.toIso8601String().substring(0, 10),
+          'amount': expense.amount.toString(),
+          'description': expense.description,
+        },
+        fileFieldName: 'voucher_image',
+        file: voucherFile,
+      );
+      await _loadDashboardData();
+    } catch (e) {
+      _showSnackBar(e.toString());
+    }
+  }
+
+  /// Admin student CRUD. Returns true when the server accepted the change,
+  /// so the form sheet knows whether to close itself.
+  Future<bool> _addStudent({
+    required String name,
+    required String rollNo,
+    required double balance,
+    required double paid,
+    String? password,
+  }) async {
+    try {
+      final body = <String, dynamic>{
+        'name': name,
+        'roll_no': rollNo,
+        'balance': balance,
+        'paid': paid,
+      };
+      if (password != null && password.isNotEmpty) {
+        body['password'] = password;
+      }
+      await _api.post('/students', body);
+      await _loadDashboardData();
+      _showSnackBar(
+        'Student added. Login username is $rollNo (default password 123456).',
+      );
+      return true;
+    } catch (e) {
+      _showSnackBar(e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> _updateStudent(
+    MockStudent student, {
+    required String name,
+    required String rollNo,
+    required double balance,
+    required double paid,
+  }) async {
+    try {
+      await _api.put('/students/${student.id}', {
+        'name': name,
+        'roll_no': rollNo,
+        'balance': balance,
+        'paid': paid,
+      });
+      await _loadDashboardData();
+      _showSnackBar('Student updated.');
+      return true;
+    } catch (e) {
+      _showSnackBar(e.toString());
+      return false;
+    }
+  }
+
+  Future<void> _deleteStudent(MockStudent student) async {
+    try {
+      await _api.delete('/students/${student.id}');
+      _selectedStudentIds.remove(student.id);
+      await _loadDashboardData();
+      _showSnackBar('${student.name} deleted.');
+    } catch (e) {
+      _showSnackBar(e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isSignedIn) {
+      return _LoginScreen(
+        nameController: _nameController,
+        passwordController: _passwordController,
+        onSignIn: _signIn,
+        isLoading: _isLoading,
+      );
+    }
+
+    final isAdmin = _role == PortalRole.admin;
+    final student = _currentStudent;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            _TopBar(
+              roleLabel: isAdmin ? 'ADMIN PORTAL' : 'STUDENT PORTAL',
+              onSignOut: _signOut,
+            ),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                      : _selectedTab == 0
+                          ? isAdmin
+                              ? _AdminOverview(
+                                  students: _students,
+                                  messages: _messages,
+                                )
+                              : student == null
+                                  ? const Center(child: CircularProgressIndicator())
+                                  : _StudentOverview(
+                                  student: student,
+                                  incomes: _incomes
+                                      .where((i) => i.studentId == student.id)
+                                      .toList(),
+                                )
+                      : isAdmin
+                      ? _selectedTab == 1
+                          ? _StudentDirectory(
+                              students: _students,
+                              onAdd: _addStudent,
+                              onUpdate: _updateStudent,
+                              onDelete: _deleteStudent,
+                            )
+                          : _selectedTab == 2
+                          ? _AdminReportsPage(
+                              statements: _monthlyStatements,
+                              selectedMonth: _selectedReportMonth,
+                              selectedYear: _selectedReportYear,
+                              onMonthChanged: (month) {
+                                setState(() => _selectedReportMonth = month);
+                              },
+                              onYearChanged: (year) {
+                                setState(() => _selectedReportYear = year);
+                              },
+                            )
+                          : _selectedTab == 3
+                          ? _AdminEntryPage(
+                              students: _students,
+                              incomes: _incomes,
+                              expenses: _expenses,
+                              onAddIncome: _addIncome,
+                              onAddExpense: _addExpense,
+                            )
+                          : _BroadcastPage(
+                              students: _students,
+                              selectedStudentIds: _selectedStudentIds,
+                              controller: _broadcastController,
+                              onSelectionChanged: (id, selected) {
+                                setState(() {
+                                  if (selected) {
+                                    _selectedStudentIds.add(id);
+                                  } else {
+                                    _selectedStudentIds.remove(id);
+                                  }
+                                });
+                              },
+                              onSelectAll: (selected) {
+                                setState(() {
+                                  if (selected) {
+                                    _selectedStudentIds.addAll(
+                                      _students.map((student) => student.id),
+                                    );
+                                  } else {
+                                    _selectedStudentIds.clear();
+                                  }
+                                });
+                              },
+                              onSend: _sendBroadcast,
+                            )
+                      : _selectedTab == 1
+                      ? student == null
+                          ? const Center(child: CircularProgressIndicator())
+                          : _StudentMessages(
+                              student: student,
+                              messages: _messages,
+                              controller: _replyController,
+                              onSend: _sendStudentResponse,
+                            )
+                      : _selectedTab == 2
+                      ? student == null
+                          ? const Center(child: CircularProgressIndicator())
+                          : _StudentProfile(student: student)
+                      : _StudentReportsPage(
+                          students: _students,
+                          incomes: _incomes,
+                          selectedMonth: _studentReportMonth,
+                          selectedYear: _studentReportYear,
+                          onMonthChanged: (month) {
+                            setState(() => _studentReportMonth = month);
+                          },
+                          onYearChanged: (year) {
+                            setState(() => _studentReportYear = year);
+                          },
+                        ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: _FloatingBottomNav(
+        isAdmin: isAdmin,
+        selectedIndex: _selectedTab,
+        onSelect: (index) => setState(() => _selectedTab = index),
+      ),
+    );
+  }
+}

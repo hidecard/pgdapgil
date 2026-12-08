@@ -1,0 +1,109 @@
+# PGDA Phil - Student Fund Management
+# PHP REST API Backend for the Flutter frontend
+
+## Folder structure
+Backend/
+├── schema.sql            # MySQL schema + seed data
+├── config.php            # App configuration (DB credentials, base URL)
+├── config/
+│   └── database.php      # PDO connection
+├── api/
+│   ├── .htaccess         # URL rewrite to front controller
+│   ├── index.php         # API router + CORS
+│   ├── lib/
+│   │   ├── Response.php  # JSON response helper
+│   │   └── Auth.php      # Bearer-token auth
+│   └── controllers/
+│       ├── AuthController.php
+│       ├── StudentController.php
+│       ├── IncomeController.php
+│       ├── ExpenseController.php
+│       ├── MessageController.php
+│       └── ReportController.php
+
+## Requirements
+- PHP 8.1+
+- MySQL 5.7+ / MariaDB
+- PDO MySQL extension enabled
+- Apache with mod_rewrite (or Nginx equivalent)
+
+## Setup
+
+1. Create the database and import the schema:
+   mysql -u root -p < Backend/schema.sql
+
+2. Adjust `Backend/config.php` to match your DB credentials:
+   - DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS
+   - Or set them as environment variables.
+
+3. Point your web server at the `Backend/api` directory so that:
+   http://localhost/pgda_phil/backend/api/index.php/...
+
+   works. The `.htaccess` handles clean URLs (e.g. `/api/auth/login`).
+
+## Default accounts (seed data)
+All passwords are `123456`.
+
+| Username | Role |
+|----------|------|
+| admin    | admin |
+| STU-001  | student |
+| STU-002  | student |
+| STU-003  | student |
+| STU-004  | student |
+| STU-005  | student |
+
+## API endpoints (all JSON)
+
+Auth:
+- POST   /api/auth/login          {username, password} -> {token, user}
+- POST   /api/auth/logout                         -> revokes token
+- GET    /api/auth/me             Authorization: Bearer <token>
+
+Students (admin-only except /me):
+- GET    /api/students
+- GET    /api/students/:id
+- GET    /api/students/me
+- POST   /api/students  (admin) {name, roll_no, balance?, paid?, password?} -> 201 {student}
+         Creates the student AND their login account: the roll number is the
+         username, the password defaults to `123456` when omitted (min 6 chars
+         when given). Duplicate roll number -> 409. Missing name/roll_no or
+         negative balance/paid -> 422.
+- PUT    /api/students/:id (admin) {name, roll_no, balance?, paid?}
+         Renames the linked login account too when the roll number changes.
+         Unknown id -> 404, duplicate roll number -> 409.
+- DELETE /api/students/:id (admin)
+         Deletes the student, their login account, and (via FK cascade) their
+         incomes, message recipients and response. Unknown id -> 404.
+
+Incomes:
+- GET    /api/incomes?month=&year=&student_id=
+- POST   /api/incomes  (admin) {student_id, date, amount, description}
+
+Expenses:
+- GET    /api/expenses?month=&year=
+- POST   /api/expenses  (admin) {date, amount, description, voucher_image?}
+
+Messages:
+- GET    /api/messages                            (admin: all / student: mine)
+- POST   /api/messages        (admin) {text, student_ids: [..]}
+- POST   /api/messages/:id/response (student) {response}
+
+Reports:
+- GET    /api/reports/monthly?month=&year=
+- GET    /api/reports/student-contributions?month=&year=
+
+## Connecting Flutter
+
+Set the API base URL in your Flutter service layer, e.g.:
+  const String baseUrl = 'http://10.0.2.2/pgda_phil/backend/api'; // Android emulator
+  const String baseUrl = 'http://localhost/pgda_phil/backend/api'; // iOS simulator / web
+
+Attach the token on authenticated requests:
+  headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'}
+
+## Security notes
+- Passwords are stored with `password_hash`/`password_verify` (bcrypt).
+- All queries use prepared statements (PDO).
+- Tokens are random bytes with a configurable TTL (default 7 days).
+- For production, restrict CORS origins, rate-limit login, and serve over HTTPS.
