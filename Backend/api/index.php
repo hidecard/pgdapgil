@@ -12,7 +12,16 @@ $cfg = require __DIR__ . '/../config.php';
 $api = $cfg['api'];
 
 // ---------- CORS ----------
-header('Access-Control-Allow-Origin: *');
+// Only the origins configured in config.php (ALLOWED_ORIGINS) may call
+// the API from a browser. '*' (the default) allows any origin.
+$allowedOrigins = $cfg['api']['allowed_origins'] ?? ['*'];
+$requestOrigin = $_SERVER['HTTP_ORIGIN'] ?? '';
+if (in_array('*', $allowedOrigins, true)) {
+    header('Access-Control-Allow-Origin: *');
+} elseif ($requestOrigin !== '' && in_array($requestOrigin, $allowedOrigins, true)) {
+    header('Access-Control-Allow-Origin: ' . $requestOrigin);
+    header('Vary: Origin');
+}
 header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Content-Type: application/json; charset=utf-8');
@@ -78,8 +87,6 @@ $auth = new Auth($pdo, $api['token_ttl_seconds']);
 $segments = pathParts();
 $method = method();
 
-error_log("ROUTE: method=$method, segments=" . json_encode($segments));
-
     // resource is the first segment (e.g. 'auth', 'students')
 $resource = $segments[0] ?? '';
 $id       = $segments[1] ?? null;
@@ -87,8 +94,21 @@ $sub      = $segments[2] ?? null; // e.g. 'response' for messages/{id}/response
 
     // Serve uploaded voucher files (e.g. /api/uploads/vouchers/xxx.jpg)
     if ($resource === 'uploads') {
-        $filePath = __DIR__ . '/../../uploads/' . implode('/', array_slice($segments, 1));
-        if (is_file($filePath)) {
+        // Reject path traversal: only files inside the uploads directory
+        // may be served, never '..' or absolute paths.
+        $relative = array_slice($segments, 1);
+        foreach ($relative as $part) {
+            if ($part === '' || $part === '.' || $part === '..') {
+                Response::notFound('File not found.');
+            }
+        }
+        $uploadsDir = realpath(__DIR__ . '/../../uploads');
+        $filePath = $uploadsDir === false
+            ? null
+            : realpath($uploadsDir . '/' . implode('/', $relative));
+        if ($filePath !== false && $filePath !== null
+            && str_starts_with($filePath, $uploadsDir . DIRECTORY_SEPARATOR)
+            && is_file($filePath)) {
             $mime = mime_content_type($filePath);
             header('Content-Type: ' . $mime);
             header('Content-Length: ' . filesize($filePath));
@@ -101,7 +121,7 @@ $sub      = $segments[2] ?? null; // e.g. 'response' for messages/{id}/response
 try {
     // ============ AUTH ============
     if ($resource === 'auth') {
-        $ctrl = new AuthController($pdo, $auth);
+        $ctrl = new AuthController($pdo, $auth, $cfg['api'] ?? []);
         if ($method === 'POST' && $id === 'login') {
             $ctrl->login();
         } elseif ($method === 'POST' && $id === 'logout') {
@@ -116,11 +136,9 @@ try {
 
     // All other endpoints require authentication.
     $user = $auth->requireAuth();
-    error_log("INDEX: user role=" . $user['role'] . ", resource=$resource, id=$id");
 
     // ============ STUDENTS ============
     if ($resource === 'students') {
-        error_log("STUDENTS: entering students handler, id=$id");
         $ctrl = new StudentController($pdo, $auth, $user);
         if ($method === 'GET' && $id === null) {
             $ctrl->list();
@@ -219,6 +237,8 @@ try {
             $ctrl->list();
         } elseif ($method === 'GET' && $id === 'all-students') {
             $ctrl->allStudents();
+        } elseif ($method === 'GET' && $id === 'export') {
+            $ctrl->exportCsv();
         } elseif ($method === 'GET' && $id === 'monthly') {
             $ctrl->monthly();
         } elseif ($method === 'GET' && $id === 'student-contributions') {

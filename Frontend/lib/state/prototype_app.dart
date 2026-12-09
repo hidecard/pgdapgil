@@ -1,14 +1,23 @@
 part of '../app.dart';
 
 class PrototypeApp extends StatefulWidget {
-  const PrototypeApp({super.key});
+  const PrototypeApp({super.key, this.apiService});
+
+  /// Injectable API layer (see MyApp). Defaults to the real ApiService.
+  final ApiService? apiService;
 
   @override
   State<PrototypeApp> createState() => _PrototypeAppState();
 }
 
 class _PrototypeAppState extends State<PrototypeApp> {
-  final _api = ApiService();
+  late final ApiService _api;
+
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.apiService ?? ApiService();
+  }
   final _nameController = TextEditingController(text: 'STU-001');
   final _passwordController = TextEditingController(text: '123456');
   final _broadcastController = TextEditingController();
@@ -34,6 +43,7 @@ class _PrototypeAppState extends State<PrototypeApp> {
   int _selectedTab = 0;
   int _selectedReportMonth = 0;
   int _selectedReportYear = 2026;
+  String _studentSearchQuery = '';
   int _studentReportMonth = 12;
   int _studentReportYear = 2026;
   bool _isSignedIn = false;
@@ -82,7 +92,9 @@ class _PrototypeAppState extends State<PrototypeApp> {
     } catch (e, stack) {
       print('Login error: $e');
       print(stack);
-      _showSnackBar(e.toString());
+      // ApiService throws Exception('message'); show the message itself,
+      // not the 'Exception: ' prefix.
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -111,7 +123,17 @@ class _PrototypeAppState extends State<PrototypeApp> {
 
   Future<void> _loadDashboardData() async {
     try {
-      final studentsData = await _api.get('/students');
+      // The five lists are independent, so fetch them in parallel instead
+      // of one after another (the old version took ~5 round-trips).
+      final results = await Future.wait([
+        _api.get('/students'),
+        _api.get('/incomes'),
+        _api.get('/expenses'),
+        _api.get('/messages'),
+        _api.get('/reports'),
+        _loadGroups(),
+      ]);
+      final studentsData = results[0] as Map<String, dynamic>;
       _students = (studentsData['students'] as List? ?? [])
           .map((e) => MockStudent(
                 id: (e['id'] as num?)?.toInt() ?? 0,
@@ -124,7 +146,7 @@ class _PrototypeAppState extends State<PrototypeApp> {
               ..response = e['response'] as String?)
           .toList();
 
-      final incomesData = await _api.get('/incomes');
+      final incomesData = results[1] as Map<String, dynamic>;
       _incomes = (incomesData['incomes'] as List? ?? [])
           .map((e) => MockIncome(
                 studentId: (e['student_id'] as num?)?.toInt() ?? 0,
@@ -134,7 +156,7 @@ class _PrototypeAppState extends State<PrototypeApp> {
               ))
           .toList();
 
-      final expensesData = await _api.get('/expenses');
+      final expensesData = results[2] as Map<String, dynamic>;
       _expenses = (expensesData['expenses'] as List? ?? [])
           .map((e) => MockExpense(
                 date: DateTime.tryParse(e['date'] as String? ?? '') ?? DateTime.now(),
@@ -144,16 +166,17 @@ class _PrototypeAppState extends State<PrototypeApp> {
               ))
           .toList();
 
-      final messagesData = await _api.get('/messages');
+      final messagesData = results[3] as Map<String, dynamic>;
       _messages = (messagesData['messages'] as List? ?? [])
           .map((e) => MockMessage(
+                id: (e['id'] as num?)?.toInt() ?? 0,
                 text: e['text'] as String? ?? '',
                 date: DateTime.tryParse(e['created_at'] as String? ?? '') ?? DateTime.now(),
                 studentIds: (e['student_ids'] as List? ?? []).cast<int>().toSet(),
               ))
           .toList();
 
-      final statementsData = await _api.get('/reports');
+      final statementsData = results[4] as Map<String, dynamic>;
       _monthlyStatements = (statementsData['statements'] as List? ?? [])
           .map((e) => MockMonthlyStatement(
                 date: DateTime(
@@ -166,8 +189,6 @@ class _PrototypeAppState extends State<PrototypeApp> {
                 totalRemaining: (e['total_remaining'] as num?)?.toDouble() ?? 0.0,
               ))
           .toList();
-
-      await _loadGroups();
 
       if (mounted) setState(() {});
     } catch (e, stack) {
@@ -192,52 +213,103 @@ class _PrototypeAppState extends State<PrototypeApp> {
       ..hasResponded = (s['has_responded'] as bool?) ?? false
       ..response = s['response'] as String?;
 
-      final messagesData = await _api.get('/messages');
       final studentId = _currentStudent!.id;
-      _messages = (messagesData['messages'] as List? ?? [])
-          .map((e) => MockMessage(
-                text: e['text'] as String? ?? '',
-                date: DateTime.tryParse(e['created_at'] as String? ?? '') ?? DateTime.now(),
-                studentIds: (e['student_ids'] as List? ?? []).cast<int>().toSet(),
-              ))
-          .where((m) => m.studentIds.contains(studentId))
-          .toList();
-
-      // The student's own contributions: this fills Home ("This month"
-      // and "Recent transactions"), which used to stay empty because
-      // /incomes is admin-only.
-      final ownIncomesData = await _api.get('/incomes/mine');
-      _incomes = (ownIncomesData['incomes'] as List? ?? [])
-          .map((e) => MockIncome(
-                studentId: (e['student_id'] as num?)?.toInt() ?? studentId,
-                date: DateTime.tryParse(e['date'] as String? ?? '') ?? DateTime.now(),
-                amount: (e['amount'] as num?)?.toDouble() ?? 0.0,
-                description: e['description'] as String? ?? '',
-              ))
-          .toList();
-
-      // All students with all-time totals, for the Reports page.
-      final allStudentsData = await _api.get('/reports/all-students');
-      _allStudents = (allStudentsData['students'] as List? ?? [])
-          .map((e) => MockStudent(
-                id: (e['id'] as num?)?.toInt() ?? 0,
-                name: e['name'] as String? ?? '',
-                rollNo: e['roll_no'] as String? ?? '',
-                balance: 0,
-                paid: (e['total'] as num?)?.toDouble() ?? 0.0,
-              )
-              ..contributionCount =
-                  (e['contribution_count'] as num?)?.toInt() ?? 0)
-          .toList();
-
-      await _loadStudentContributions();
-      await _loadGroups();
+      // The remaining loads are independent, so fetch them in parallel
+      // instead of one after another.
+      await Future.wait([
+        _loadStudentMessages(studentId),
+        _loadOwnIncomes(studentId),
+        _loadAllStudents(),
+        _loadStudentContributions(),
+        _loadGroups(),
+      ]);
 
       if (mounted) setState(() {});
     } catch (e, stack) {
       print('Profile load error: $e');
       print(stack);
       _showSnackBar('Failed to load profile: $e');
+    }
+  }
+
+  Future<void> _loadStudentMessages(int studentId) async {
+    final messagesData = await _api.get('/messages');
+    _messages = (messagesData['messages'] as List? ?? [])
+        .map((e) => MockMessage(
+              id: (e['id'] as num?)?.toInt() ?? 0,
+              text: e['text'] as String? ?? '',
+              date: DateTime.tryParse(e['created_at'] as String? ?? '') ?? DateTime.now(),
+              studentIds: (e['student_ids'] as List? ?? []).cast<int>().toSet(),
+            ))
+        .where((m) => m.studentIds.contains(studentId))
+        .toList();
+  }
+
+  /// The student's own contributions: this fills Home ("This month"
+  /// and "Recent transactions"), which used to stay empty because
+  /// /incomes is admin-only.
+  Future<void> _loadOwnIncomes(int studentId) async {
+    final ownIncomesData = await _api.get('/incomes/mine');
+    _incomes = (ownIncomesData['incomes'] as List? ?? [])
+        .map((e) => MockIncome(
+              studentId: (e['student_id'] as num?)?.toInt() ?? studentId,
+              date: DateTime.tryParse(e['date'] as String? ?? '') ?? DateTime.now(),
+              amount: (e['amount'] as num?)?.toDouble() ?? 0.0,
+              description: e['description'] as String? ?? '',
+            ))
+        .toList();
+  }
+
+  /// All students with all-time totals, for the Reports page.
+  Future<void> _loadAllStudents() async {
+    final allStudentsData = await _api.get('/reports/all-students');
+    _allStudents = (allStudentsData['students'] as List? ?? [])
+        .map((e) => MockStudent(
+              id: (e['id'] as num?)?.toInt() ?? 0,
+              name: e['name'] as String? ?? '',
+              rollNo: e['roll_no'] as String? ?? '',
+              balance: 0,
+              paid: (e['total'] as num?)?.toDouble() ?? 0.0,
+            )
+            ..contributionCount =
+                (e['contribution_count'] as num?)?.toInt() ?? 0)
+        .toList();
+  }
+
+  /// Download the selected report month as CSV and show it in a dialog
+  /// the admin can copy from (no file plugin needed).
+  Future<void> _exportMonthlyCsv() async {
+    if (_selectedReportMonth == 0) return;
+    try {
+      final csv = await _api.getText(
+        '/reports/export?month=$_selectedReportMonth&year=$_selectedReportYear',
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Monthly CSV'),
+          content: SingleChildScrollView(
+            child: SelectableText(csv),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: csv));
+                Navigator.pop(context);
+                _showSnackBar('CSV copied to clipboard.');
+              },
+              child: const Text('Copy'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
@@ -402,19 +474,16 @@ class _PrototypeAppState extends State<PrototypeApp> {
       return;
     }
     try {
-      final messagesData = await _api.get('/messages');
-      final all = (messagesData['messages'] as List? ?? [])
-          .cast<Map<String, dynamic>>();
-      final mine = all.firstWhere(
-        (e) => (e['student_ids'] as List? ?? []).cast<int>().contains(student.id),
-        orElse: () => <String, dynamic>{},
-      );
-      if (mine.isEmpty) {
+      // Reuse the messages already loaded for this student instead of
+      // fetching them again just to find the message id.
+      final mine = _messages
+          .where((m) => m.studentIds.contains(student.id))
+          .toList();
+      if (mine.isEmpty || mine.first.id == 0) {
         _showSnackBar('No message to respond to.');
         return;
       }
-      final messageId = mine['id'];
-      await _api.post('/messages/$messageId/response', {
+      await _api.post('/messages/${mine.first.id}/response', {
         'response': response,
       });
       _replyController.clear();
@@ -566,7 +635,25 @@ class _PrototypeAppState extends State<PrototypeApp> {
                       : isAdmin
                       ? _selectedTab == 1
                           ? _StudentDirectory(
-                              students: _students,
+                              students: _studentSearchQuery.isEmpty
+                                  ? _students
+                                  : _students
+                                      .where(
+                                        (s) =>
+                                            s.name.toLowerCase().contains(
+                                              _studentSearchQuery
+                                                  .toLowerCase(),
+                                            ) ||
+                                            s.rollNo.toLowerCase().contains(
+                                              _studentSearchQuery
+                                                  .toLowerCase(),
+                                            ),
+                                      )
+                                      .toList(),
+                              searchQuery: _studentSearchQuery,
+                              onSearchChanged: (query) => setState(
+                                () => _studentSearchQuery = query,
+                              ),
                               groups: _groups,
                               onAdd: _addStudent,
                               onUpdate: _updateStudent,
@@ -586,6 +673,7 @@ class _PrototypeAppState extends State<PrototypeApp> {
                               onYearChanged: (year) {
                                 setState(() => _selectedReportYear = year);
                               },
+                              onExportCsv: _exportMonthlyCsv,
                             )
                           : _selectedTab == 3
                           ? _AdminEntryPage(

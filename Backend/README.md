@@ -32,9 +32,15 @@ Backend/
 1. Create the database and import the schema:
    mysql -u root -p < Backend/schema.sql
 
-2. Adjust `Backend/config.php` to match your DB credentials:
-   - DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS
-   - Or set them as environment variables.
+2. Set the DB credentials as environment variables (see
+   `Backend/.env.example`). `config.php` reads `DB_HOST`, `DB_PORT`,
+   `DB_NAME`, `DB_USER` and `DB_PASS` from the environment — no database
+   password is stored in the code. If `DB_PASS` is not set, the backend
+   tries to connect with an empty password and will fail on a server
+   whose DB user has a password, so set it before first use.
+   Existing databases also need the migrations in `Backend/migrations/`:
+   `002_add_groups.sql` (groups) and `003_add_login_attempts.sql`
+   (login rate limiting).
 
 3. Point your web server at the `Backend/api` directory so that:
    http://localhost/pgda_phil/backend/api/index.php/...
@@ -42,7 +48,9 @@ Backend/
    works. The `.htaccess` handles clean URLs (e.g. `/api/auth/login`).
 
 ## Default accounts (seed data)
-All passwords are `123456`.
+All passwords are `123456`. Change them before any real use — the seed
+password is public knowledge. Logins are rate-limited (5 failed attempts
+per username in 15 minutes, then HTTP 429).
 
 | Username | Role |
 |----------|------|
@@ -111,6 +119,21 @@ Reports:
 - GET    /api/reports/all-students
          Every student with all-time `total` contributed and
          `contribution_count` (used by the student Reports page).
+- GET    /api/reports/export?month=&year= (admin)
+         The month's transactions as a CSV download (incomes + expenses
+         + totals). The Flutter app shows it in a copyable dialog.
+
+Security notes:
+- DB credentials come from environment variables (`DB_HOST`, `DB_NAME`,
+  `DB_USER`, `DB_PASS`); no password is stored in the code. Copy
+  `Backend/.env.example` and fill in real values on the server.
+- Login is rate-limited (5 failed attempts per username in 15 minutes,
+  then HTTP 429). Existing databases need
+  `mysql -u root -p pgda_phil < backend/migrations/003_add_login_attempts.sql`.
+- Auth tokens are never written to logs. CORS is restricted by
+  `ALLOWED_ORIGINS` (default `*` for development only).
+- Voucher uploads are validated by sniffing the file's real type and only
+  allow JPG/PNG/WEBP/GIF; `/uploads/...` serving rejects path traversal.
 
 ## Connecting Flutter
 

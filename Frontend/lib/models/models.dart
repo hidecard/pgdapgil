@@ -43,11 +43,13 @@ class MockGroup {
 
 class MockMessage {
   MockMessage({
+    this.id = 0,
     required this.text,
     required this.date,
     required this.studentIds,
   });
 
+  final int id;
   final String text;
   final DateTime date;
   final Set<int> studentIds;

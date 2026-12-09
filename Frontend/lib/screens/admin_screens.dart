@@ -10,12 +10,27 @@ class _AdminOverview extends StatelessWidget {
   Widget build(BuildContext context) {
     final totalPaid = students.fold<double>(0, (sum, s) => sum + s.paid);
     final totalBalance = students.fold<double>(0, (sum, s) => sum + s.balance);
+    final now = DateTime.now();
+    const weekdays = [
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+      'Sunday',
+    ];
+    const months = [
+      'January', 'February', 'March', 'April', 'May', 'June', 'July',
+      'August', 'September', 'October', 'November', 'December',
+    ];
+    final greeting = now.hour < 12
+        ? 'Good morning'
+        : now.hour < 17
+        ? 'Good afternoon'
+        : 'Good evening';
 
     return _PageScroll(
       children: [
-        const _PageHeading(
-          eyebrow: 'MONDAY, 7 DECEMBER 2026',
-          title: 'Good morning, Admin',
+        _PageHeading(
+          eyebrow:
+              '${weekdays[now.weekday - 1].toUpperCase()}, ${now.day} ${months[now.month - 1].toUpperCase()} ${now.year}',
+          title: '$greeting, Admin',
           subtitle: 'Here is your student fund at a glance.',
         ),
         Row(
@@ -93,6 +108,8 @@ class _AdminOverview extends StatelessWidget {
 class _StudentDirectory extends StatelessWidget {
   const _StudentDirectory({
     required this.students,
+    required this.searchQuery,
+    required this.onSearchChanged,
     required this.groups,
     required this.onAdd,
     required this.onUpdate,
@@ -103,6 +120,8 @@ class _StudentDirectory extends StatelessWidget {
   });
 
   final List<MockStudent> students;
+  final String searchQuery;
+  final ValueChanged<String> onSearchChanged;
   final List<MockGroup> groups;
   final Future<bool> Function({
     required String name,
@@ -255,6 +274,11 @@ class _StudentDirectory extends StatelessWidget {
           title: 'Students',
           subtitle: 'Review student accounts and balances.',
         ),
+        _StudentSearchField(
+          initialValue: searchQuery,
+          onChanged: onSearchChanged,
+        ),
+        const SizedBox(height: 12),
         _PrimaryButton(
           key: const Key('add-student-button'),
           label: 'Add student',
@@ -298,11 +322,15 @@ class _StudentDirectory extends StatelessWidget {
                     children: [
                       Text(
                         student.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         student.rollNo,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: _muted, fontSize: 12),
                       ),
                       if (student.hasResponded && student.response != null) ...[
@@ -326,6 +354,8 @@ class _StudentDirectory extends StatelessWidget {
                   children: [
                     Text(
                       _money(student.balance),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 4),
@@ -716,6 +746,47 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
   }
 }
 
+/// Search box for the student directory. Keeps its own controller so
+/// typing does not lose the cursor when the parent rebuilds on each keystroke.
+class _StudentSearchField extends StatefulWidget {
+  const _StudentSearchField({
+    required this.initialValue,
+    required this.onChanged,
+  });
+
+  final String initialValue;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_StudentSearchField> createState() => _StudentSearchFieldState();
+}
+
+class _StudentSearchFieldState extends State<_StudentSearchField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: const Key('student-search-field'),
+      controller: _controller,
+      decoration: _fieldDecoration(hint: 'Search by name or roll number'),
+      onChanged: widget.onChanged,
+    );
+  }
+}
+
 /// Bottom sheet for creating / editing a group: name, optional
 /// description, and a checklist of students to include.
 class _GroupFormSheet extends StatefulWidget {
@@ -992,6 +1063,7 @@ class _AdminReportsPage extends StatelessWidget {
     required this.selectedYear,
     required this.onMonthChanged,
     required this.onYearChanged,
+    required this.onExportCsv,
   });
 
   final List<MockMonthlyStatement> statements;
@@ -999,6 +1071,8 @@ class _AdminReportsPage extends StatelessWidget {
   final int selectedYear;
   final ValueChanged<int> onMonthChanged;
   final ValueChanged<int> onYearChanged;
+  /// Downloads the selected month as CSV (only when a month is picked).
+  final VoidCallback onExportCsv;
 
   static const _months = [
     'January',
@@ -1097,6 +1171,15 @@ class _AdminReportsPage extends StatelessWidget {
                   ),
                 ],
               ),
+              if (selectedMonth != 0) ...[
+                const SizedBox(height: 12),
+                _PrimaryButton(
+                  key: const Key('export-csv-button'),
+                  label: 'Export this month as CSV',
+                  icon: Icons.download_outlined,
+                  onPressed: onExportCsv,
+                ),
+              ],
             ],
           ),
         ),

@@ -124,6 +124,17 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------
+-- Table: login_attempts (failed logins, for rate limiting)
+-- -----------------------------------------------------
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(50) NOT NULL,
+  ip VARCHAR(45) NOT NULL DEFAULT '',
+  attempted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_login_attempts_user_time (username, attempted_at)
+) ENGINE=InnoDB;
+
+-- -----------------------------------------------------
 -- Table: monthly_statements (aggregated finance per month)
 -- -----------------------------------------------------
 CREATE TABLE IF NOT EXISTS monthly_statements (

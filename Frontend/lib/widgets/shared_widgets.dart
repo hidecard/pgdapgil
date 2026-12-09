@@ -115,8 +115,9 @@ class _FloatingBottomNav extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
         child: Container(
-          height: 68,
-          padding: const EdgeInsets.all(5),
+          // No fixed height: the bar sizes to its content, so large
+          // system font scaling cannot overflow it.
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 5),
           decoration: BoxDecoration(
             color: _ink,
             borderRadius: BorderRadius.circular(24),
@@ -183,14 +184,18 @@ class _FloatingNavItem extends StatelessWidget {
             children: [
               Icon(icon, size: 19, color: foreground),
               const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 10,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              // Shrink the label instead of clipping it to "…" on the
+              // five-item admin bar on narrow phones.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 10,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
               ),
             ],

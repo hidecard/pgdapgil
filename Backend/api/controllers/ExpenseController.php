@@ -63,19 +63,27 @@ class ExpenseController
             Response::badRequest('date, amount, and description are required.');
         }
 
-        // Handle voucher image upload
+        // Handle voucher image upload. The client-supplied MIME type and
+        // filename are never trusted: the real type is sniffed from the
+        // file itself, and the extension comes from an allowlist, so a
+        // '.php' (or double-extension) filename can never be saved.
         if (!empty($_FILES['voucher_image']['tmp_name'])) {
             $uploadDir = __DIR__ . '/../../uploads/vouchers';
             if (!is_dir($uploadDir)) {
                 mkdir($uploadDir, 0777, true);
             }
             $file = $_FILES['voucher_image'];
-            $allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-            if (!in_array($file['type'] ?? '', $allowed, true)) {
+            $allowedByMime = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'image/gif' => 'gif',
+            ];
+            $detected = mime_content_type($file['tmp_name']);
+            if ($detected === false || !isset($allowedByMime[$detected])) {
                 Response::badRequest('Only JPG, PNG, WEBP, and GIF images are allowed.');
             }
-            $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-            $filename = uniqid('voucher_', true) . '.' . $ext;
+            $filename = uniqid('voucher_', true) . '.' . $allowedByMime[$detected];
             $dest = $uploadDir . '/' . $filename;
             if (!move_uploaded_file($file['tmp_name'], $dest)) {
                 Response::error('Failed to save voucher image.', 500);
@@ -83,42 +91,24 @@ class ExpenseController
             $voucher = 'uploads/vouchers/' . $filename;
         }
 
-        $stmt = $this->pdo->prepare(
-            'INSERT INTO expenses (date, amount, description, voucher_image) VALUES (?, ?, ?, ?)'
-        );
-        $stmt->execute([$date, $amount, $desc, $voucher]);
-        $expenseId = (int)$this->pdo->lastInsertId();
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO expenses (date, amount, description, voucher_image) VALUES (?, ?, ?, ?)'
+            );
+            $stmt->execute([$date, $amount, $desc, $voucher]);
+            $expenseId = (int)$this->pdo->lastInsertId();
 
-        // Deduct expense from all student balances (shared fund expense)
-        $this->pdo->prepare('UPDATE students SET balance = balance - ?')
-            ->execute([$amount]);
+            // Deduct expense from all student balances (shared fund expense)
+            $this->pdo->prepare('UPDATE students SET balance = balance - ?')
+                ->execute([$amount]);
 
-        $y = (int)substr($date, 0, 4);
-        $m = (int)substr($date, 5, 2);
-
-        $this->pdo->prepare(
-            'INSERT INTO monthly_statements (year, month, income_amount, expense_amount, balance, total_remaining)
-             VALUES (?, ?, 0, 0, 0, 0)
-             ON DUPLICATE KEY UPDATE year = year'
-        )->execute([$y, $m]);
-
-        $incStmt = $this->pdo->prepare(
-            'SELECT COALESCE(SUM(amount),0) FROM incomes WHERE YEAR(date)=? AND MONTH(date)=?'
-        );
-        $incStmt->execute([$y, $m]);
-        $inc = (float)$incStmt->fetchColumn();
-        $expStmt = $this->pdo->prepare(
-            'SELECT COALESCE(SUM(amount),0) FROM expenses WHERE YEAR(date)=? AND MONTH(date)=?'
-        );
-        $expStmt->execute([$y, $m]);
-        $exp = (float)$expStmt->fetchColumn();
-        $balance = $inc - $exp;
-
-        $this->pdo->prepare(
-            'UPDATE monthly_statements
-             SET income_amount = ?, expense_amount = ?, balance = ?
-             WHERE year = ? AND month = ?'
-        )->execute([$inc, $exp, $balance, $y, $m]);
+            $this->refreshMonthlyStatement($date);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
 
         Response::ok([
             'expense' => [
@@ -143,16 +133,101 @@ class ExpenseController
         if ($date === null || $amount <= 0 || $desc === '') {
             Response::badRequest('date, amount, description required.');
         }
-        $stmt = $this->pdo->prepare('UPDATE expenses SET date=?, amount=?, description=?, voucher_image=? WHERE id=?');
-        $stmt->execute([$date, $amount, $desc, $voucher, $id]);
+        $old = $this->pdo->prepare('SELECT amount, date FROM expenses WHERE id = ?');
+        $old->execute([$id]);
+        $oldRow = $old->fetch();
+        if ($oldRow === false) {
+            Response::notFound('Expense not found.');
+        }
+        $oldAmount = (float)$oldRow['amount'];
+        $oldDate = $oldRow['date'];
+
+        $this->pdo->beginTransaction();
+        try {
+            // Shared fund: every student's balance was reduced by the old
+            // amount, so give that back and deduct the new amount instead.
+            $this->pdo->prepare('UPDATE students SET balance = balance + ? - ?')
+                ->execute([$oldAmount, $amount]);
+            $stmt = $this->pdo->prepare('UPDATE expenses SET date=?, amount=?, description=?, voucher_image=? WHERE id=?');
+            $stmt->execute([$date, $amount, $desc, $voucher, $id]);
+            $this->refreshMonthlyStatement($oldDate);
+            if ($date !== $oldDate) {
+                $this->refreshMonthlyStatement($date);
+            }
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
         Response::ok(['updated' => $stmt->rowCount()]);
     }
 
     public function delete(int $id): void
     {
         $this->auth->requireAdmin();
-        $stmt = $this->pdo->prepare('DELETE FROM expenses WHERE id=?');
-        $stmt->execute([$id]);
+        $old = $this->pdo->prepare('SELECT amount, date, voucher_image FROM expenses WHERE id = ?');
+        $old->execute([$id]);
+        $oldRow = $old->fetch();
+        if ($oldRow === false) {
+            Response::notFound('Expense not found.');
+        }
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare('DELETE FROM expenses WHERE id=?');
+            $stmt->execute([$id]);
+            // Give the shared deduction back to every student's balance.
+            $this->pdo->prepare('UPDATE students SET balance = balance + ?')
+                ->execute([(float)$oldRow['amount']]);
+            $this->refreshMonthlyStatement($oldRow['date']);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+        // Remove the voucher file, if there was one (only inside the
+        // vouchers directory, never a path from the request).
+        if (!empty($oldRow['voucher_image'])) {
+            $file = __DIR__ . '/../../uploads/vouchers/' . basename((string)$oldRow['voucher_image']);
+            if (is_file($file)) {
+                @unlink($file);
+            }
+        }
         Response::ok(['deleted' => $stmt->rowCount()]);
+    }
+
+    /** Recompute the monthly statement for the month of $date. */
+    private function refreshMonthlyStatement(string $date): void
+    {
+        $y = (int)substr($date, 0, 4);
+        $m = (int)substr($date, 5, 2);
+
+        $exists = $this->pdo->prepare(
+            'SELECT id FROM monthly_statements WHERE year = ? AND month = ? LIMIT 1'
+        );
+        $exists->execute([$y, $m]);
+        if ($exists->fetch() === false) {
+            $this->pdo->prepare(
+                'INSERT INTO monthly_statements (year, month, income_amount, expense_amount, balance, total_remaining)
+                 VALUES (?, ?, 0, 0, 0, 0)'
+            )->execute([$y, $m]);
+        }
+
+        $incStmt = $this->pdo->prepare(
+            'SELECT COALESCE(SUM(amount),0) FROM incomes WHERE YEAR(date)=? AND MONTH(date)=?'
+        );
+        $incStmt->execute([$y, $m]);
+        $inc = (float)$incStmt->fetchColumn();
+        $expStmt = $this->pdo->prepare(
+            'SELECT COALESCE(SUM(amount),0) FROM expenses WHERE YEAR(date)=? AND MONTH(date)=?'
+        );
+        $expStmt->execute([$y, $m]);
+        $exp = (float)$expStmt->fetchColumn();
+        $balance = $inc - $exp;
+
+        $this->pdo->prepare(
+            'UPDATE monthly_statements
+             SET income_amount = ?, expense_amount = ?, balance = ?
+             WHERE year = ? AND month = ?'
+        )->execute([$inc, $exp, $balance, $y, $m]);
     }
 }

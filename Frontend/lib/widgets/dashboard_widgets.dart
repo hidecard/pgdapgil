@@ -39,12 +39,19 @@ class _BalanceCard extends StatelessWidget {
                 style: TextStyle(color: Color(0xFF47552B)),
               ),
               const SizedBox(height: 8),
-              Text(
-                _money(balance),
-                style: const TextStyle(
-                  color: _ink,
-                  fontSize: 34,
-                  fontWeight: FontWeight.w800,
+              // A large balance must shrink instead of overflowing the
+              // card on a narrow phone.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _money(balance),
+                  maxLines: 1,
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               const SizedBox(height: 26),
@@ -279,13 +286,24 @@ class _ProfileDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, color: _muted, size: 19),
         const SizedBox(width: 12),
         Expanded(
           child: Text(label, style: const TextStyle(color: _muted)),
         ),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
       ],
     );
   }

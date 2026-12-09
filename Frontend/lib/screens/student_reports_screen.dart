@@ -480,12 +480,17 @@ class _StudentContributionDetails extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 5),
-                    Text(
-                      _money(total),
-                      style: const TextStyle(
-                        color: _ink,
-                        fontSize: 23,
-                        fontWeight: FontWeight.w800,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _money(total),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: _ink,
+                          fontSize: 23,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ],

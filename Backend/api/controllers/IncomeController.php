@@ -122,17 +122,24 @@ class IncomeController
             Response::badRequest('student_id, date, amount, and description are required.');
         }
 
-        $stmt = $this->pdo->prepare(
-            'INSERT INTO incomes (student_id, date, amount, description) VALUES (?, ?, ?, ?)'
-        );
-        $stmt->execute([$studentId, $date, $amount, $desc]);
-        $incomeId = (int)$this->pdo->lastInsertId();
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO incomes (student_id, date, amount, description) VALUES (?, ?, ?, ?)'
+            );
+            $stmt->execute([$studentId, $date, $amount, $desc]);
+            $incomeId = (int)$this->pdo->lastInsertId();
 
-        $this->refreshMonthlyStatement($date, $amount, 0);
+            $this->refreshMonthlyStatement($date, $amount, 0);
 
-        // Update student balance and paid
-        $this->pdo->prepare('UPDATE students SET balance = balance + ?, paid = paid + ? WHERE id = ?')
-            ->execute([$amount, $amount, $studentId]);
+            // Update student balance and paid
+            $this->pdo->prepare('UPDATE students SET balance = balance + ?, paid = paid + ? WHERE id = ?')
+                ->execute([$amount, $amount, $studentId]);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
 
         Response::ok([
             'income' => [
@@ -156,8 +163,38 @@ class IncomeController
         if ($studentId === null || $date === null || $amount <= 0 || $desc === '') {
             Response::badRequest('student_id, date, amount, description required.');
         }
-        $stmt = $this->pdo->prepare('UPDATE incomes SET student_id=?, date=?, amount=?, description=? WHERE id=?');
-        $stmt->execute([$studentId, $date, $amount, $desc, $id]);
+        $old = $this->pdo->prepare('SELECT student_id, amount, date FROM incomes WHERE id = ?');
+        $old->execute([$id]);
+        $oldRow = $old->fetch();
+        if ($oldRow === false) {
+            Response::notFound('Income not found.');
+        }
+        $oldStudentId = (int)$oldRow['student_id'];
+        $oldAmount = (float)$oldRow['amount'];
+        $oldDate = $oldRow['date'];
+
+        $this->pdo->beginTransaction();
+        try {
+            // Take the old contribution back from the old student, then
+            // add the new one to the (possibly different) student, so
+            // paid/balance never drift when an income is edited.
+            $this->pdo->prepare(
+                'UPDATE students SET balance = balance - ?, paid = paid - ? WHERE id = ?'
+            )->execute([$oldAmount, $oldAmount, $oldStudentId]);
+            $this->pdo->prepare(
+                'UPDATE students SET balance = balance + ?, paid = paid + ? WHERE id = ?'
+            )->execute([$amount, $amount, $studentId]);
+            $stmt = $this->pdo->prepare('UPDATE incomes SET student_id=?, date=?, amount=?, description=? WHERE id=?');
+            $stmt->execute([$studentId, $date, $amount, $desc, $id]);
+            $this->refreshMonthlyStatement($oldDate, 0, 0);
+            if ($date !== $oldDate) {
+                $this->refreshMonthlyStatement($date, 0, 0);
+            }
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
         Response::ok(['updated' => $stmt->rowCount()]);
     }
 
@@ -168,11 +205,23 @@ class IncomeController
         $stmt = $this->pdo->prepare('SELECT student_id, amount, date FROM incomes WHERE id=?');
         $stmt->execute([$id]);
         $row = $stmt->fetch();
-        if ($row) {
-            $this->pdo->prepare('UPDATE students SET paid = paid - ? WHERE id = ?')->execute([(float)$row['amount'], (int)$row['student_id']]);
+        if ($row === false) {
+            Response::notFound('Income not found.');
         }
-        $del = $this->pdo->prepare('DELETE FROM incomes WHERE id=?');
-        $del->execute([$id]);
+        $this->pdo->beginTransaction();
+        try {
+            $del = $this->pdo->prepare('DELETE FROM incomes WHERE id=?');
+            $del->execute([$id]);
+            // Take back both paid and balance (create() added both).
+            $this->pdo->prepare(
+                'UPDATE students SET balance = balance - ?, paid = paid - ? WHERE id = ?'
+            )->execute([(float)$row['amount'], (float)$row['amount'], (int)$row['student_id']]);
+            $this->refreshMonthlyStatement($row['date'], 0, 0);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
         Response::ok(['deleted' => $del->rowCount()]);
     }
 
@@ -181,12 +230,18 @@ class IncomeController
         $y = (int)substr($date, 0, 4);
         $m = (int)substr($date, 5, 2);
 
-        // ensure row exists
-        $this->pdo->prepare(
-            'INSERT INTO monthly_statements (year, month, income_amount, expense_amount, balance, total_remaining)
-             VALUES (?, ?, 0, 0, 0, 0)
-             ON DUPLICATE KEY UPDATE year = year'
-        )->execute([$y, $m]);
+        // Ensure the row exists (portable upsert: SELECT, then INSERT or
+        // UPDATE, so this also works outside MySQL).
+        $exists = $this->pdo->prepare(
+            'SELECT id FROM monthly_statements WHERE year = ? AND month = ? LIMIT 1'
+        );
+        $exists->execute([$y, $m]);
+        if ($exists->fetch() === false) {
+            $this->pdo->prepare(
+                'INSERT INTO monthly_statements (year, month, income_amount, expense_amount, balance, total_remaining)
+                 VALUES (?, ?, 0, 0, 0, 0)'
+            )->execute([$y, $m]);
+        }
 
         // recompute aggregates from transactions for that month
         $incStmt = $this->pdo->prepare(

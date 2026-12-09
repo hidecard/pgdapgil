@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:image_picker/image_picker.dart';
@@ -20,7 +21,11 @@ const _canvas = Color(0xFFF4F5F2);
 const _muted = Color(0xFF777985);
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.apiService});
+
+  /// Injectable API layer. Production passes nothing (real ApiService);
+  /// widget tests pass a fake so login and loading never touch the network.
+  final ApiService? apiService;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +52,7 @@ class MyApp extends StatelessWidget {
           bodySmall: TextStyle(color: _muted),
         ),
       ),
-      home: const PrototypeApp(),
+      home: PrototypeApp(apiService: apiService),
     );
   }
 }

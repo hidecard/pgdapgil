@@ -8,7 +8,9 @@ class _StudentOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sorted = incomes..sort((a, b) => b.date.compareTo(a.date));
+    // Copy before sorting: sorting the caller's list in place would
+    // reorder state owned by the parent widget.
+    final sorted = List.of(incomes)..sort((a, b) => b.date.compareTo(a.date));
     final thisMonth = sorted.where((i) {
       final now = DateTime.now();
       return i.date.year == now.year && i.date.month == now.month;

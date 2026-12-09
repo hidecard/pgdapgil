@@ -59,6 +59,23 @@ class ApiService {
     }
   }
 
+  /// Raw text response (used for the CSV export, which is not JSON).
+  Future<String> getText(String path) async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl$path'), headers: _headers())
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode >= 400) {
+        throw Exception('Request failed (${response.statusCode})');
+      }
+      return response.body;
+    } on http.ClientException {
+      throw Exception('Server-sa htwet hta ma hlwar.');
+    } catch (e) {
+      throw Exception('Connection error: $e');
+    }
+  }
+
   Future<Map<String, dynamic>> get(String path) async {
     try {
       final response = await http

@@ -21,7 +21,7 @@ final class Auth
     {
         $headers = getallheaders() ?: [];
         $auth = $headers['Authorization'] ?? $headers['authorization'] ?? null;
-        error_log("AUTH GETTOKEN: headers=" . json_encode($headers) . ", auth=$auth");
+        // Never log headers or tokens: they contain the Bearer credential.
         if ($auth === null || !preg_match('/^Bearer\s+(.+)$/i', $auth, $m)) {
             return null;
         }
@@ -33,7 +33,6 @@ final class Auth
     {
         $token = $this->getToken();
         if ($token === null) {
-            error_log("AUTH USER: no token");
             return null;
         }
 
@@ -45,9 +44,7 @@ final class Auth
              WHERE t.token = ? AND t.expires_at > NOW()'
         );
         $stmt->execute([$token]);
-        $user = $stmt->fetch() ?: null;
-        error_log("AUTH USER: token=$token, user=" . json_encode($user));
-        return $user;
+        return $stmt->fetch() ?: null;
     }
 
     /** Require authentication; send 401 if not logged in. */

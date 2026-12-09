@@ -128,6 +128,67 @@ class ReportController
         ]);
     }
 
+    /** Monthly transactions as CSV (admin only): incomes + expenses + totals. */
+    public function exportCsv(): void
+    {
+        $this->auth->requireAdmin();
+        $month = isset($_GET['month']) ? (int)$_GET['month'] : null;
+        $year  = isset($_GET['year']) ? (int)$_GET['year'] : null;
+        if ($year === null || $month === null || $month < 1 || $month > 12) {
+            Response::badRequest('month and year are required.');
+        }
+
+        $incStmt = $this->pdo->prepare(
+            'SELECT i.date, s.name AS student_name, s.roll_no, i.amount, i.description
+             FROM incomes i JOIN students s ON s.id = i.student_id
+             WHERE YEAR(i.date) = ? AND MONTH(i.date) = ?
+             ORDER BY i.date ASC, i.id ASC'
+        );
+        $incStmt->execute([$year, $month]);
+        $expStmt = $this->pdo->prepare(
+            'SELECT date, amount, description FROM expenses
+             WHERE YEAR(date) = ? AND MONTH(date) = ?
+             ORDER BY date ASC, id ASC'
+        );
+        $expStmt->execute([$year, $month]);
+
+        $csv = function (string $value): string {
+            $value = str_replace('"', '""', $value);
+            return str_contains($value, ',') || str_contains($value, '"') || str_contains($value, "\n")
+                ? '"' . $value . '"'
+                : $value;
+        };
+
+        $lines = ['Date,Type,Student,Description,Amount (MMK)'];
+        $totalIncome = 0.0;
+        foreach ($incStmt->fetchAll() as $row) {
+            $totalIncome += (float)$row['amount'];
+            $lines[] = implode(',', [
+                $row['date'], 'Income', $csv($row['student_name'] . ' (' . $row['roll_no'] . ')'),
+                $csv($row['description']), number_format((float)$row['amount'], 2, '.', ''),
+            ]);
+        }
+        $totalExpense = 0.0;
+        foreach ($expStmt->fetchAll() as $row) {
+            $totalExpense += (float)$row['amount'];
+            $lines[] = implode(',', [
+                $row['date'], 'Expense', '', $csv($row['description']),
+                number_format((float)$row['amount'], 2, '.', ''),
+            ]);
+        }
+        $lines[] = '';
+        $lines[] = 'Total income (MMK),' . number_format($totalIncome, 2, '.', '');
+        $lines[] = 'Total expenses (MMK),' . number_format($totalExpense, 2, '.', '');
+        $lines[] = 'Net balance (MMK),' . number_format($totalIncome - $totalExpense, 2, '.', '');
+
+        $filename = sprintf('pgda-phil-%04d-%02d.csv', $year, $month);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Cache-Control: no-store');
+        echo implode("\n", $lines) . "\n";
+        exit;
+    }
+
     /** All students with their all-time totals (any signed-in user). */
     public function allStudents(): void
     {
