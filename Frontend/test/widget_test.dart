@@ -487,6 +487,17 @@ void main() {
     expect(find.byKey(const Key('send-student-response')), findsNothing);
   });
 
+  testWidgets('student has no Profile tab', (tester) async {
+    await tester.pumpWidget(MyApp(apiService: FakeApiService()));
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Messages'), findsOneWidget);
+    expect(find.text('Reports'), findsOneWidget);
+    expect(find.text('Profile'), findsNothing);
+  });
+
   testWidgets('admin can send a request to selected students', (tester) async {
     await tester.pumpWidget(MyApp(apiService: FakeApiService()));
     expect(find.text('Admin'), findsNothing);

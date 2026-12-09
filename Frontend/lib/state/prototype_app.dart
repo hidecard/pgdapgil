@@ -718,10 +718,6 @@ class _PrototypeAppState extends State<PrototypeApp> {
                               controller: _replyController,
                               onSend: _sendStudentResponse,
                             )
-                      : _selectedTab == 2
-                      ? student == null
-                          ? const Center(child: CircularProgressIndicator())
-                          : _StudentProfile(student: student)
                       : _StudentReportsPage(
                           students: _monthlyStudents,
                           incomes: _monthlyIncomes,
